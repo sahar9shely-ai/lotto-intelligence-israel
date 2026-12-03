@@ -13,10 +13,14 @@
   --ib-ink-2: #4d625b;
   --ib-hair: #e1e7e3;
   display: grid;
+  /* One column that can never grow past its container, even when a wide table is open. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   min-width: 0;
   color: var(--ib-ink);
 }
+.ib > * { min-width: 0; }
+.ib .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 .ib-sr {
   position: absolute;
@@ -264,7 +268,10 @@
 
 @media (max-width: 420px) {
   .ib-hero { padding: 18px 16px 16px; }
+  .ib-more > .table-wrap, .ib-more > .ib-hint, .ib-more > .ib-glossary { margin-inline: 10px; }
   .ib-table th, .ib-table td { padding: 9px 5px; font-size: 0.86rem; }
+  .ib-table--schedule .ib-col-month { display: none; }
+  .ib-table--schedule .ib-chip { white-space: normal; }
   .ib-actions .btn { flex: 1 1 100%; justify-content: center; }
 }
 

@@ -110,17 +110,20 @@ function EarningsBar({ board, hasSavings }: { board: Board; hasSavings: boolean 
   const whole = round2(parts.reduce((total, p) => total + p.value, 0));
   if (whole <= 0) return null;
   const arrived = round2(whole - parts[parts.length - 1].value);
+  const arrivedPct = share(arrived, whole);
+  // "Still to come" is shown as the complement, so the caption and the bar always add up to 100%.
+  const pctOf = (p: { key: Part; value: number }) => (p.key === "rest" ? 100 - arrivedPct : share(p.value, whole));
   const focused = parts.find((p) => p.key === focus);
   return (
     <figure className="ib-earned">
       <figcaption className="ib-earned__caption">
-        <strong>{money(arrived)}</strong> מתוך {money(whole)} כבר אצלך ({share(arrived, whole)}%)
+        <strong>{money(arrived)}</strong> מתוך {money(whole)} כבר אצלך ({arrivedPct}%)
       </figcaption>
       <div className="ib-tall" role="list" aria-label="הרווח מההשקעה: מה כבר אצלך ומה עוד צפוי">
         {parts
           .filter((p) => p.value > 0)
           .map((p) => {
-            const pct = share(p.value, whole);
+            const pct = pctOf(p);
             return (
               <div
                 key={p.key}
@@ -142,7 +145,7 @@ function EarningsBar({ board, hasSavings }: { board: Board; hasSavings: boolean 
       <p className="ib-earned__readout" aria-live="polite">
         {focused ? (
           <>
-            <Swatch part={focused.key} /> <strong>{money(focused.value)}</strong> {focused.label} · {share(focused.value, whole)}%
+            <Swatch part={focused.key} /> <strong>{money(focused.value)}</strong> {focused.label} · {pctOf(focused)}%
           </>
         ) : null}
       </p>
@@ -214,7 +217,7 @@ function Schedule({ board, today, preview }: { board: Board; today: string; prev
               <caption className="ib-sr">כל התשלומים במסלולים הפעילים</caption>
               <thead>
                 <tr>
-                  <th scope="col">{manyPlans ? "מסלול · חודש" : "חודש"}</th>
+                  <th scope="col" className="ib-col-month">{manyPlans ? "מסלול · חודש" : "חודש"}</th>
                   <th scope="col">תאריך</th>
                   <th scope="col">סכום</th>
                   <th scope="col">מצב</th>
@@ -223,7 +226,7 @@ function Schedule({ board, today, preview }: { board: Board; today: string; prev
               <tbody>
                 {board.schedule.map((p) => (
                   <tr key={p.id}>
-                    <td>{manyPlans ? `#${p.plan_id} · ${p.month_number}` : p.month_number}</td>
+                    <td className="ib-col-month">{manyPlans ? `#${p.plan_id} · ${p.month_number}` : p.month_number}</td>
                     <td>{formatDate(p.due_date)}</td>
                     <td>{money(p.amount)}</td>
                     <td>
@@ -465,52 +468,59 @@ export function InvestorBoard({
         <details className="ib-more">
           <summary>כל המספרים בטבלה</summary>
           <div className="table-wrap">
-            <table className="ib-table">
+            {/* Periods as rows, cash / savings as columns: fits a phone screen. */}
+            <table className="ib-table ib-table--summary">
               <caption className="ib-sr">ההכנסה מההשקעה: בחודש, עד היום, עוד צפוי ובסוף</caption>
               <thead>
                 <tr>
                   <th scope="col">
-                    <span className="ib-sr">סוג</span>
+                    <span className="ib-sr">תקופה</span>
                   </th>
-                  <th scope="col">בחודש</th>
-                  <th scope="col">עד היום</th>
-                  <th scope="col">עוד צפוי</th>
-                  <th scope="col">סה״כ בסוף</th>
+                  <th scope="col">
+                    <Swatch part="cash" /> מזומן
+                  </th>
+                  {hasSavings ? (
+                    <>
+                      <th scope="col">
+                        <Swatch part="savings" /> חיסכון
+                      </th>
+                      <th scope="col">סה״כ</th>
+                    </>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <th scope="row">
-                    <Swatch part="cash" /> מזומן
-                  </th>
-                  <td>{money(board.monthly.cash)}</td>
-                  <td>{money(board.to_date.cash)}</td>
-                  <td>{money(board.remaining.cash)}</td>
-                  <td>{money(board.at_end.cash)}</td>
-                </tr>
-                {hasSavings ? (
-                  <tr>
-                    <th scope="row">
-                      <Swatch part="savings" /> חיסכון
-                    </th>
-                    <td>{money(board.monthly.savings)}</td>
-                    <td>{money(board.to_date.savings)}</td>
-                    <td>{money(board.remaining.savings)}</td>
-                    <td>{money(board.at_end.savings)}</td>
+                {(
+                  [
+                    ["בחודש", board.monthly],
+                    ["עד היום", board.to_date],
+                    ["עוד צפוי", board.remaining],
+                  ] as const
+                ).map(([label, row]) => (
+                  <tr key={label}>
+                    <th scope="row">{label}</th>
+                    <td>{money(row.cash)}</td>
+                    {hasSavings ? (
+                      <>
+                        <td>{money(row.savings)}</td>
+                        <td>{money(row.total)}</td>
+                      </>
+                    ) : null}
                   </tr>
-                ) : null}
+                ))}
               </tbody>
-              {hasSavings ? (
-                <tfoot>
-                  <tr>
-                    <th scope="row">סה״כ</th>
-                    <td>{money(board.monthly.total)}</td>
-                    <td>{money(board.to_date.total)}</td>
-                    <td>{money(board.remaining.total)}</td>
-                    <td>{money(board.at_end.total)}</td>
-                  </tr>
-                </tfoot>
-              ) : null}
+              <tfoot>
+                <tr>
+                  <th scope="row">בסוף</th>
+                  <td>{money(board.at_end.cash)}</td>
+                  {hasSavings ? (
+                    <>
+                      <td>{money(board.at_end.savings)}</td>
+                      <td>{money(board.at_end.total)}</td>
+                    </>
+                  ) : null}
+                </tr>
+              </tfoot>
             </table>
           </div>
           <p className="ib-hint">
