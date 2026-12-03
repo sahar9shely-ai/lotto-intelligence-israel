@@ -195,9 +195,7 @@ def get_site_status(
     settings = svc.ensure_settings(db)
     public_url = None
     # Managers see the live tunnel URL so bookmarks stay current after free-tunnel rotates.
-    if getattr(user, "role", None) == "manager" or bool(
-        getattr(getattr(user, "investor", None), "is_manager", False)
-    ):
+    if is_manager(user):
         public_url = _read_public_url()
     store = storage_status()
     return {
@@ -389,7 +387,7 @@ def list_investors(
     book = [i for i in investors if not svc.is_admin_shell(i)]
     rows = [svc.serialize_investor(i, db=db) for i in book]
     db.commit()
-    return rows
+    return rows if is_manager(user) else svc.redact_private_manager_data(rows)
 
 
 @router.post("/investors", response_model=InvestorOut, status_code=201)
@@ -398,6 +396,8 @@ def create_investor(
     user: User = Depends(require_manager),
     db: Session = Depends(get_investment_db),
 ):
+    if payload.is_manager:
+        raise HTTPException(status_code=403, detail="הרשאות מנהל שמורות לחשבון האדמין בלבד")
     data = payload.model_dump(exclude={"email", "username", "password"})
     investor = Investor(**data)
     db.add(investor)
@@ -462,6 +462,8 @@ def update_investor(
     )
     if not investor:
         raise HTTPException(status_code=404, detail="Investor not found")
+    if payload.is_manager:
+        raise HTTPException(status_code=403, detail="הרשאות מנהל שמורות לחשבון האדמין בלבד")
     changed = sorted(payload.model_dump(exclude_unset=True).keys())
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(investor, key, value)
@@ -482,7 +484,8 @@ def update_investor(
     )
     db.commit()
     db.refresh(investor)
-    return svc.serialize_investor(investor, db=db)
+    row = svc.serialize_investor(investor, db=db)
+    return row if is_manager(user) else svc.redact_private_manager_data(row)
 
 
 @router.get("/plans", response_model=list[PlanOut])

@@ -814,10 +814,9 @@ export function InvestorsPage() {
               />
               <label>
                 הרשאה
-                <select name="role" defaultValue="investor">
-                  <option value="investor">משקיע — רואה רק את שלו</option>
-                  <option value="manager">מנהל — גישה מלאה</option>
-                </select>
+                <input type="hidden" name="role" value="investor" />
+                <strong>משקיע — רואה רק את שלו</strong>
+                <span className="hint">הרשאות מנהל שמורות לחשבון האדמין בלבד</span>
               </label>
               <label>
                 טלפון

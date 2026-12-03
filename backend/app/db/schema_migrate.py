@@ -96,6 +96,11 @@ def ensure_schema(engine: Engine) -> None:
             "confirmed_on_behalf": "BOOLEAN",
             "confirmation_note": "VARCHAR(500)",
         },
+        "users": {
+            # Nullable: existing accounts start unlocked with no failed attempts.
+            "failed_login_count": "INTEGER",
+            "login_locked_until": "TIMESTAMP",
+        },
         "plan_notices": {
             # Nullable: existing notices stay active exactly as before.
             "cancelled_at": "TIMESTAMP",

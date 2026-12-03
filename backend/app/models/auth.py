@@ -25,6 +25,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     password_set_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Brute-force protection: consecutive wrong passwords and a temporary lock.
+    failed_login_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
+    login_locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     investor = relationship("Investor", backref=backref("user", uselist=False))
     reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(

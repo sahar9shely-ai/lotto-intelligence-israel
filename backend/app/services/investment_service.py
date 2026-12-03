@@ -166,6 +166,8 @@ def redact_private_manager_data(payload):
                 "monthly_manager_own_savings", "monthly_manager_own_total", "monthly_manager_total",
                 "ytd_manager_earned", "lifetime_manager_earned", "planned_manager", "paid_manager",
                 "offered_management_fee_percent",
+                # Login secrets are for the admin to hand out, never sent to an investor.
+                "access_password",
             }}
 
 
@@ -2567,10 +2569,8 @@ def confirm_payment_on_behalf(db: Session, *, payment: Payment, actor, note: str
 
 def reject_payment_confirmation(db: Session, *, payment: Payment, actor) -> dict:
     is_owner = payment.investor_id == actor.investor_id
-    actor_is_manager = getattr(actor, "role", None) == "manager"
-    if not actor_is_manager:
-        inv = getattr(actor, "investor", None)
-        actor_is_manager = bool(inv and getattr(inv, "is_manager", False))
+    from app.security.auth import is_manager as _is_manager
+    actor_is_manager = _is_manager(actor)
     if not is_owner and not actor_is_manager:
         raise PermissionError("אין הרשאה")
     require_payment_dates_settled(db, payment)

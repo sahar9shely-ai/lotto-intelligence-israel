@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session, joinedload
@@ -698,16 +698,65 @@ def login_user(db: Session, username: str, password: str) -> dict:
             "אין סיסמה לחשבון זה עדיין. פנו למנהל להגדרת סיסמה."
         )
 
+    from app.core.config import settings as app_settings
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    locked_until = getattr(user, "login_locked_until", None)
+    if locked_until is not None and locked_until > now:
+        minutes = max(1, int((locked_until - now).total_seconds() // 60) + 1)
+        raise PermissionError(f"החשבון ננעל זמנית אחרי כמה ניסיונות כניסה שגויים. נסו שוב בעוד {minutes} דקות, או פנו למנהל")
+
     if not verify_password(password, user.password_hash):
+        failures = (getattr(user, "failed_login_count", None) or 0) + 1
+        if failures >= max(1, app_settings.login_max_failures):
+            user.failed_login_count = 0
+            user.login_locked_until = now + timedelta(minutes=max(1, app_settings.login_lock_minutes))
+            from app.services import activity_service as activity_svc
+
+            activity_svc.log_activity(
+                db,
+                kind="login_locked",
+                title=f"חשבון ננעל זמנית · {user.username}",
+                body=f"{failures} ניסיונות כניסה עם סיסמה שגויה. הכניסה חסומה ל־{app_settings.login_lock_minutes} דקות",
+                severity="urgent",
+                investor_id=user.investor_id,
+                investor_name=user.investor.name if user.investor else None,
+                entity_type="user",
+                entity_id=user.id,
+                href="/users",
+            )
+        else:
+            user.failed_login_count = failures
+        db.commit()
         raise ValueError("שם משתמש או סיסמה שגויים")
 
+    from app.security.auth import has_manager_role, may_hold_manager_access
+
+    if has_manager_role(user) and not may_hold_manager_access(user.username):
+        from app.services import activity_service as activity_svc
+
+        activity_svc.log_activity(
+            db,
+            kind="login_blocked_manager",
+            title=f"נחסמה כניסה לחשבון עם הרשאת מנהל לא מורשית · {user.username}",
+            body="הרשאות מנהל שמורות לחשבון האדמין בלבד",
+            severity="urgent",
+            entity_type="user",
+            entity_id=user.id,
+            href="/users",
+        )
+        db.commit()
+        raise PermissionError("לחשבון זה אין הרשאת גישה. הרשאות מנהל שמורות לחשבון האדמין בלבד")
+
     enforce_maintenance_access(user)
+    user.failed_login_count = 0
+    user.login_locked_until = None
     user.last_login_at = utcnow()
     notify_manager_login(db, user)
     db.commit()
 
     token = create_access_token(
-        user_id=user.id, role=user.role, investor_id=user.investor_id
+        user_id=user.id, role=user.role, investor_id=user.investor_id, password_hash=user.password_hash
     )
     return {
         "access_token": token,

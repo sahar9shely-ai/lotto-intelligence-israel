@@ -31,20 +31,54 @@ app = FastAPI(
 )
 register_error_handlers(app)
 
+def _cors_origins() -> list[str]:
+    origins = {o.strip().rstrip("/") for o in (settings.cors_allow_origins or "").split(",") if o.strip()}
+    if settings.app_public_url:
+        origins.add(settings.app_public_url.strip().rstrip("/"))
+    return sorted(origins)
+
+
+# The UI is served from the same origin, so browsers need no cross-site access.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
+
+SECURITY_HEADERS = {
+    # Never render this app inside another site's frame (clickjacking).
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+}
+
+
+@app.middleware("http")
+async def _security_headers(request, call_next):
+    response = await call_next(request)
+    for header, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    if request.url.path.startswith("/api/"):
+        # Financial data must never sit in shared or browser caches.
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 app.include_router(health_router)
-app.include_router(imports_router)
-app.include_router(draws_router)
-app.include_router(stats_router)
-app.include_router(admin_stats_router)
-app.include_router(goturs_router)
+if settings.legacy_routes_enabled:
+    # Unrelated legacy services (lotto statistics, goturs). Off in production.
+    app.include_router(imports_router)
+    app.include_router(draws_router)
+    app.include_router(stats_router)
+    app.include_router(admin_stats_router)
+    app.include_router(goturs_router)
 app.include_router(auth_router)
 app.include_router(investments_router)
 app.include_router(agreements_router)
@@ -76,8 +110,20 @@ async def _push_delivery_loop() -> None:
         await asyncio.sleep(5)
 
 
+def _refuse_public_default_secret() -> None:
+    """On a real deployment, a token signed with the published default key could be forged."""
+    import os
+
+    from app.security.auth import DEFAULT_JWT_SECRET
+
+    deployed = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")) or settings.environment == "production"
+    if deployed and (settings.jwt_secret == DEFAULT_JWT_SECRET or len(settings.jwt_secret or "") < 32):
+        raise RuntimeError("JWT_SECRET is missing or weak on a deployed server; refusing to start")
+
+
 @app.on_event("startup")
 async def on_startup() -> None:
+    _refuse_public_default_secret()
     init_investment_db()
     if settings.investor_tutorials_enabled:
         from app.services.tutorial_service import LESSONS, published_lessons

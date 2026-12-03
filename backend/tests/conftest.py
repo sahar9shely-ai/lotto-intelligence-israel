@@ -10,6 +10,8 @@ _TEST_DB = Path(_TEST_DIR.name) / "investments.db"
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("INVESTMENTS_DATABASE_URL", None)
 os.environ["INVESTMENTS_DB_PATH"] = str(_TEST_DB)
+# Legacy routers (lotto statistics, goturs) are off in production; their tests need them.
+os.environ.setdefault("LEGACY_ROUTES_ENABLED", "true")
 
 import pytest
 from fastapi.testclient import TestClient

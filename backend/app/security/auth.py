@@ -45,7 +45,15 @@ def verify_password(password: str, password_hash: Optional[str]) -> bool:
     return hmac.compare_digest(digest.hex(), expected)
 
 
-def create_access_token(*, user_id: int, role: str, investor_id: int) -> str:
+DEFAULT_JWT_SECRET = "tazrim-dev-secret-change-me-32chars!"
+
+
+def password_version(password_hash: Optional[str]) -> str:
+    """Short fingerprint of the current password hash: a password change ends old sessions."""
+    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
+
+
+def create_access_token(*, user_id: int, role: str, investor_id: int, password_hash: Optional[str] = None) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
@@ -54,6 +62,8 @@ def create_access_token(*, user_id: int, role: str, investor_id: int) -> str:
         "iat": now,
         "exp": now + timedelta(hours=settings.jwt_expire_hours),
     }
+    if password_hash:
+        payload["pv"] = password_version(password_hash)
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
@@ -89,6 +99,15 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="אין סיסמה לחשבון זה עדיין. פנו למנהל להגדרת סיסמה.",
         )
+    if has_manager_role(user) and not may_hold_manager_access(user.username):
+        # A manager role on any account other than the allowed admin is inert:
+        # the account cannot use the system at all (no partial access either way).
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="לחשבון זה אין הרשאת גישה. הרשאות מנהל שמורות לחשבון האדמין בלבד")
+    if "pv" in payload and payload["pv"] != password_version(user.password_hash):
+        # The password changed after this token was issued: the session is over.
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="הסיסמה שונתה. יש להתחבר מחדש")
     enforce_maintenance_access(user)
     if request is not None:
         enforce_notification_access(user, db, request.url.path)
@@ -101,7 +120,8 @@ def enforce_notification_access(user: User, db: Session, path: str) -> None:
     Subscription state is a product precondition, never an identity or financial
     authorization source. Normal authenticated ownership checks still apply.
     """
-    if not settings.web_push_require_notifications or settings.web_push_allow_skip or is_manager(user):
+    if not settings.web_push_require_notifications or settings.web_push_allow_skip or has_manager_role(user):
+        # Unauthorised manager-role accounts never get here: get_current_user rejects them first.
         return
     if path.startswith(("/api/v1/auth/", "/api/v1/push/", "/api/v1/tutorials")):
         return
@@ -116,8 +136,24 @@ def require_manager(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def is_manager(user: User) -> bool:
+def has_manager_role(user: User) -> bool:
+    """The stored role/flag only. Access is decided by is_manager()."""
     return user.role == "manager" or bool(user.investor and user.investor.is_manager)
+
+
+def allowed_manager_usernames() -> set[str]:
+    return {name.strip().lower() for name in (settings.manager_usernames or "").split(",") if name.strip()}
+
+
+def may_hold_manager_access(username: Optional[str]) -> bool:
+    allowed = allowed_manager_usernames()
+    return "*" in allowed or (username or "").strip().lower() in allowed
+
+
+def is_manager(user: User) -> bool:
+    """Manager access sees every investor's data, so it belongs only to the allowed
+    account(s) (default: admin). A manager role on any other account grants nothing."""
+    return has_manager_role(user) and may_hold_manager_access(getattr(user, "username", None))
 
 
 def is_system_admin(user: User) -> bool:

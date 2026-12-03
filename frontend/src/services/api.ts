@@ -204,11 +204,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ new_password }),
     }),
-  changeOwnPassword: (current_password: string, new_password: string) =>
-    request<AuthUser>("/api/v1/auth/me/password", {
+  changeOwnPassword: async (current_password: string, new_password: string) => {
+    const result = await request<AuthUser & { access_token?: string | null }>("/api/v1/auth/me/password", {
       method: "POST",
       body: JSON.stringify({ current_password, new_password }),
-    }),
+    });
+    // Other sessions end with the old password; keep this one signed in.
+    if (result.access_token) setToken(result.access_token);
+    return result;
+  },
   updateOwnProfile: (body: {
     email?: string | null;
     phone?: string | null;

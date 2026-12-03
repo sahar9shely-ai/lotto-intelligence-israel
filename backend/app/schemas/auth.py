@@ -8,7 +8,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=2, max_length=64)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class RequestPasswordResetRequest(BaseModel):
@@ -73,6 +73,8 @@ class UserOut(BaseModel):
     has_password: bool
     last_login_at: Optional[datetime] = None
     password_set_at: Optional[datetime] = None
+    # Only on password change: a fresh token for the session that made the change.
+    access_token: Optional[str] = None
 
 
 class TokenResponse(BaseModel):

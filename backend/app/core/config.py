@@ -14,6 +14,17 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
 
     jwt_secret: str = "tazrim-dev-secret-change-me-32chars!"
+    # Accounts allowed to hold manager access (every investor's data). Comma list.
+    # Any other account with a manager role/flag gets no manager rights at all.
+    manager_usernames: str = "admin"
+    # Unrelated legacy routers (lotto stats / goturs) stay off in production.
+    legacy_routes_enabled: bool = False
+    # Brute-force protection for the login form.
+    login_max_failures: int = 5
+    login_lock_minutes: int = 15
+    # Extra origins allowed to call the API from a browser (comma list). The app
+    # itself is same-origin and needs none.
+    cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     jwt_expire_hours: int = 72
     admin_only_maintenance: bool = False
     maintenance_admin_username: str = "admin"

@@ -22,7 +22,7 @@ from app.schemas.auth import (
     UpdateUserRequest,
     UserOut,
 )
-from app.security.auth import get_current_user, require_manager
+from app.security.auth import get_current_user, may_hold_manager_access, require_manager
 from app.services import auth_service as auth_svc
 from app.services import investment_service as inv_svc
 
@@ -191,7 +191,12 @@ def change_own_password(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return auth_svc.serialize_user(fresh, include_access_password=False)
+    # Other sessions end with the old password; this one continues with a fresh token.
+    from app.security.auth import create_access_token
+
+    return {**auth_svc.serialize_user(fresh, include_access_password=False),
+            "access_token": create_access_token(user_id=fresh.id, role=fresh.role, investor_id=fresh.investor_id,
+                                                password_hash=fresh.password_hash)}
 
 
 @router.get("/users", response_model=list[UserOut])
@@ -271,6 +276,8 @@ def create_access_user(
         username = auth_svc.validate_username(payload.username)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.role == "manager" and not may_hold_manager_access(username):
+        raise HTTPException(status_code=403, detail="הרשאות מנהל שמורות לחשבון האדמין בלבד")
 
     if db.query(User).filter(User.username == username).first():
         raise HTTPException(status_code=400, detail="שם המשתמש כבר בשימוש")
@@ -366,6 +373,8 @@ def _apply_user_update(
 
     if "role" in data and data["role"]:
         role = data["role"]
+        if role == "manager" and not may_hold_manager_access(data.get("username") or user.username):
+            raise HTTPException(status_code=403, detail="הרשאות מנהל שמורות לחשבון האדמין בלבד")
         if user.role == "manager" and role != "manager":
             other_managers = (
                 db.query(User)

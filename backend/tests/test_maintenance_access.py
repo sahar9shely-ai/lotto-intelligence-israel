@@ -58,12 +58,16 @@ class MaintenanceAccessTests(unittest.TestCase):
 
     def test_blocks_existing_sessions_and_new_logins_except_designated_admin(self):
         tokens = {}
-        for username in ["admin", "investor", "other-manager"]:
+        for username in ["admin", "investor"]:
             response = self.login(username)
             self.assertEqual(response.status_code, 200, response.text)
             tokens[username] = response.json()["access_token"]
+        # Policy: manager access belongs to the admin account only; another
+        # manager-role account cannot sign in at all, maintenance or not.
+        self.assertEqual(self.login("other-manager").status_code, 403)
         settings.admin_only_maintenance = True
-        for username, expected in [("admin", 200), ("investor", 503), ("other-manager", 503)]:
+        self.assertEqual(self.login("other-manager").status_code, 403)
+        for username, expected in [("admin", 200), ("investor", 503)]:
             with self.subTest(username=username):
                 self.assertEqual(self.login(username).status_code, expected)
                 response = self.client.get("/api/v1/auth/me", headers={

@@ -303,9 +303,9 @@ class WalletTransferTests(unittest.TestCase):
         row = self.client.get(f"/api/v1/investments/investors/{self.recipient.id}/wallet").json()["entries"][0]
         self.assertEqual(row["type"], "transfer_in")
         self.assertNotIn("notes", row)
+        # A manager role on any account other than admin grants nothing (policy: admin only).
         self.current_user = self.manager
-        row = self.client.get(f"/api/v1/investments/investors/{self.source.id}/wallet").json()["entries"][0]
-        self.assertNotIn("notes", row)
+        self.assertEqual(self.client.get(f"/api/v1/investments/investors/{self.source.id}/wallet").status_code, 403)
         self.current_user = self.admin
         row = self.client.get(f"/api/v1/investments/investors/{self.source.id}/wallet").json()["entries"][0]
         self.assertEqual(row["notes"], "Private administrative note")
