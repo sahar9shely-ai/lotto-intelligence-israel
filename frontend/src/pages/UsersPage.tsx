@@ -8,7 +8,7 @@ import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
 import type { AuthUser, PasswordResetRequestItem } from "../types/auth";
 import { formatDate } from "../utils/format";
-import { formatPhoneDisplay, toWhatsAppNumber, whatsAppAccessUrl } from "../utils/whatsapp";
+import { formatPhoneDisplay, RESEND_LOGIN_HINT, toWhatsAppNumber, whatsAppAccessUrl } from "../utils/whatsapp";
 import "./userSearch.css";
 
 function lockPageScroll() {
@@ -43,9 +43,11 @@ function accessShareTarget(
   };
 }
 
-function canSendAccess(user: AuthUser, passwordOverride?: string): boolean {
-  const password = passwordOverride || user.access_password;
-  return Boolean(toWhatsAppNumber(user.phone) && user.username && password && user.has_password);
+function accessProblem(user: AuthUser, passwordOverride?: string): string | null {
+  if (!toWhatsAppNumber(user.phone)) return "חסר מספר טלפון תקין — עדכנו את הטלפון ושמרו";
+  if (!user.username) return "חסר שם משתמש";
+  if (!user.has_password || !(passwordOverride || user.access_password)) return RESEND_LOGIN_HINT;
+  return null;
 }
 
 export function UsersPage() {
@@ -121,8 +123,9 @@ export function UsersPage() {
     user: AuthUser,
     passwordOverride?: string,
   ): boolean {
-    if (!canSendAccess(user, passwordOverride)) {
-      setErrorMsg("חסר טלפון, סיסמה פעילה או שם משתמש — שמרו את הפרטים ונסו שוב");
+    const problem = accessProblem(user, passwordOverride);
+    if (problem) {
+      setErrorMsg(problem);
       return false;
     }
     const url = whatsAppAccessUrl(accessShareTarget(user, passwordOverride), publicUrl);
@@ -579,7 +582,7 @@ export function UsersPage() {
                   enterKeyHint="done"
                   placeholder={u.has_password ? "השאר ריק כדי לא לשנות" : "לפחות 8 תווים"}
                 />
-                {u.role !== "manager" && u.has_password ? (
+                {u.role !== "manager" ? (
                   <label className="checkbox-row">
                     <input name="send_whatsapp" type="checkbox" />
                     <span>פתח וואטסאפ עם שם משתמש וסיסמה אחרי שמירה</span>
@@ -590,7 +593,7 @@ export function UsersPage() {
                 <button type="submit" className="btn btn--admin" disabled={savingId === u.id}>
                   {savingId === u.id ? "שומר..." : "שמור"}
                 </button>
-                {u.role !== "manager" && u.has_password ? (
+                {u.role !== "manager" && u.has_password && u.access_password ? (
                   <button
                     type="button"
                     className="btn btn--whatsapp"
@@ -612,6 +615,9 @@ export function UsersPage() {
               <p className="hint">
                 כניסה אחרונה: {u.last_login_at ? formatDate(u.last_login_at) : "עדיין לא התחבר"}
               </p>
+              {u.role !== "manager" && u.has_password && !u.access_password ? (
+                <p className="hint">{RESEND_LOGIN_HINT}</p>
+              ) : null}
             </form>
           </details>
         </Panel>

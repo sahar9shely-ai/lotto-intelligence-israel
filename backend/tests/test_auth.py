@@ -209,6 +209,12 @@ def test_password_reset_requires_manager_approval():
     assert fulfilled.status_code == 200
     assert fulfilled.json()["status"] == "fulfilled"
 
+    # Until the investor signs in, the manager can still read the new password to send it.
+    users = client.get("/api/v1/auth/users", headers=headers)
+    assert users.status_code == 200
+    ofek = next(u for u in users.json() if u["username"] == "ofek")
+    assert ofek["access_password"] == "NewPass999!"
+
     old = client.post(
         "/api/v1/auth/login",
         json={"username": "ofek", "password": "OldPass123!"},
@@ -220,10 +226,11 @@ def test_password_reset_requires_manager_approval():
         json={"username": "ofek", "password": "NewPass999!"},
     )
     assert new.status_code == 200
+    # Once used to sign in, the plaintext copy is erased for good.
     users = client.get("/api/v1/auth/users", headers=headers)
     assert users.status_code == 200
     ofek = next(u for u in users.json() if u["username"] == "ofek")
-    assert ofek["access_password"] == "NewPass999!"
+    assert ofek["access_password"] is None
 
 
 def test_manager_can_set_password_directly():

@@ -240,17 +240,27 @@ def test_convert_quote_uses_stored_login_and_creates_user():
     ).json()
     assert len(payments) == 0
 
+    # Before the first sign-in the manager can still read the login to send it.
+    investors = client.get("/api/v1/investments/investors", headers=headers).json()
+    revital = next(i for i in investors if i["name"] == "רויטל")
+    assert revital["phone"] == "052-535-7071"
+    assert revital.get("access_username") == "revitalq"
+    assert revital.get("access_password") == "Revital1234!"
+
     login = client.post(
         "/api/v1/auth/login",
         json={"username": "revitalq", "password": "Revital1234!"},
     )
     assert login.status_code == 200, login.text
 
+    # After it, the plaintext is gone — from the investor and from the quote it came from.
     investors = client.get("/api/v1/investments/investors", headers=headers).json()
     revital = next(i for i in investors if i["name"] == "רויטל")
-    assert revital["phone"] == "052-535-7071"
     assert revital.get("access_username") == "revitalq"
-    assert revital.get("access_password") == "Revital1234!"
+    assert revital.get("access_password") is None
+    stored_quote = client.get(f"/api/v1/investments/quotes/{body['id']}", headers=headers)
+    assert stored_quote.status_code == 200, stored_quote.text
+    assert stored_quote.json().get("access_password") is None
 
     me = client.get(
         "/api/v1/auth/me",
@@ -275,7 +285,7 @@ def test_convert_quote_uses_stored_login_and_creates_user():
     assert again.status_code == 400
 
 
-def test_investor_access_password_falls_back_to_converted_quote():
+def test_investor_access_password_is_never_restored_from_converted_quote():
     headers = _auth_headers("sahar9shely@gmail.com", "ManagerPass1!")
     start = date.today().isoformat()
     quote = client.post(
@@ -314,12 +324,13 @@ def test_investor_access_password_falls_back_to_converted_quote():
         user.access_password = None
         db.commit()
 
+        # An erased password stays erased: nothing copies it back from the old quote.
         investors = client.get("/api/v1/investments/investors", headers=headers).json()
         row = next(i for i in investors if i["name"] == "גיבוי סיסמה")
-        assert row["access_password"] == "Backup1234!"
+        assert row["access_password"] is None
 
         db.refresh(user)
-        assert user.access_password == "Backup1234!"
+        assert user.access_password is None
     finally:
         db.close()
 

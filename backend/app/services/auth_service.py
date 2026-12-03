@@ -682,6 +682,73 @@ def serialize_user(user: User, *, include_access_password: bool = True) -> dict:
     }
 
 
+def forget_plaintext_password(db: Session, user: User) -> None:
+    from app.models.investments import Quote
+
+    user.access_password = None
+    if user.investor_id is not None:
+        db.query(Quote).filter(
+            Quote.converted_investor_id == user.investor_id, Quote.access_password.isnot(None)
+        ).update({"access_password": None}, synchronize_session=False)
+
+
+def _naive_utc(value: Optional[datetime]) -> Optional[datetime]:
+    if value is not None and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _signed_in_with_current_password(user: User) -> bool:
+    """True once the account signed in after its current password was set."""
+    last_login = _naive_utc(user.last_login_at)
+    if last_login is None:
+        return False
+    password_set = _naive_utc(user.password_set_at)
+    return password_set is None or last_login >= password_set
+
+
+def purge_used_plaintext_passwords(db: Session) -> int:
+    """Erase stored plaintext passwords that are no longer needed (idempotent).
+
+    Kept for accounts that have not signed in with their current password yet (the
+    admin may still have to send it — including a fresh reset after an earlier
+    sign-in) and for open quotes. Used passwords and rejected quotes lose them.
+    """
+    from app.models.investments import Quote
+
+    cleared = 0
+    for user in db.query(User).filter(User.access_password.isnot(None), User.last_login_at.isnot(None)).all():
+        if _signed_in_with_current_password(user):
+            forget_plaintext_password(db, user)
+            cleared += 1
+    signed_in_investors = {
+        row[0]
+        for row in db.query(User.investor_id)
+        .filter(User.last_login_at.isnot(None), User.investor_id.isnot(None))
+        .all()
+    }
+    for quote in db.query(Quote).filter(Quote.access_password.isnot(None)).all():
+        converted_and_used = quote.converted_investor_id is not None and quote.converted_investor_id in signed_in_investors
+        if quote.status == "rejected" or converted_and_used:
+            quote.access_password = None
+            cleared += 1
+    if cleared:
+        from app.services import activity_service as activity_svc
+
+        activity_svc.log_activity(
+            db,
+            kind="security_cleanup",
+            title="נמחקו סיסמאות גלויות שכבר לא נחוצות",
+            body=f"{cleared} סיסמאות של משתמשים שכבר התחברו / הצעות שנדחו נמחקו מהמערכת. "
+                 "כדי לשלוח פרטי כניסה מחדש — אפסו סיסמה במסך המשתמשים",
+            severity="info",
+            entity_type="user",
+            href="/users",
+        )
+    db.commit()
+    return cleared
+
+
 def login_user(db: Session, username: str, password: str) -> dict:
     uname = normalize_username(username)
     user = (
@@ -751,6 +818,9 @@ def login_user(db: Session, username: str, password: str) -> dict:
     enforce_maintenance_access(user)
     user.failed_login_count = 0
     user.login_locked_until = None
+    # The plaintext copy exists only so the admin can hand the password over.
+    # Once the investor has used it, it is erased (here and on the quote it came from).
+    forget_plaintext_password(db, user)
     user.last_login_at = utcnow()
     notify_manager_login(db, user)
     db.commit()

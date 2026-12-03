@@ -87,6 +87,10 @@ export function whatsAppOfferUrl(quote: Quote): string | null {
   return `https://wa.me/${number}?text=${text}`;
 }
 
+/** Plaintext passwords are erased once used to sign in; this is how the admin resends a login. */
+export const RESEND_LOGIN_HINT =
+  "הסיסמה לא נשמרת אחרי שהמשקיע מתחבר (אבטחה). לשליחה מחדש: במסך המשתמשים הקלידו סיסמה חדשה, סמנו „פתח וואטסאפ” ושמרו";
+
 export function whatsAppAccessUrl(
   target: AccessShareTarget,
   publicUrl?: string | null,

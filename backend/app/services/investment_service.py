@@ -1214,22 +1214,8 @@ def serialize_investor(
         access_role = user.role
         has_login = bool(user.password_hash) and not user.must_reset_password
 
-    if not access_password and db is not None:
-        quote = (
-            db.query(Quote)
-            .filter(
-                Quote.converted_investor_id == investor.id,
-                Quote.access_password.isnot(None),
-                Quote.access_password != "",
-            )
-            .order_by(Quote.id.desc())
-            .first()
-        )
-        if quote:
-            access_password = quote.access_password
-            if user is not None and not user.access_password:
-                user.access_password = quote.access_password
-                db.flush()
+    # No fallback to the quote's copy: a plaintext password erased after the
+    # investor's first sign-in must never be restored from anywhere.
 
     unique_types = sorted(set(plan_types))
     return {

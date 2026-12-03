@@ -290,3 +290,88 @@ def test_no_new_manager_accounts(world):
     flagged = client.post("/api/v1/investments/investors", headers=headers,
                           json={"name": "Synthetic Flagged", "is_manager": True})
     assert flagged.status_code == 403
+
+
+def test_plaintext_password_is_erased_after_first_sign_in(world):
+    from app.services import auth_service
+
+    client = world["client"]
+    db = InvestmentSessionLocal()
+    try:
+        inv = Investor(name="Synthetic Gamma")
+        db.add(inv); db.flush()
+        user = User(username="synthetic-gamma", email="synthetic-gamma@example.invalid", role="investor",
+                    investor_id=inv.id, password_hash=hash_password("Synthetic-Pass-789"), must_reset_password=False,
+                    is_active=True, access_password="Synthetic-Pass-789")
+        db.add(user)
+        quote = Quote(prospect_name="Synthetic Gamma", access_username="synthetic-gamma", access_password="Synthetic-Pass-789",
+                      principal=1000, manager_fee_percent=1, duration_months=12, status="converted",
+                      converted_investor_id=inv.id)
+        never = Investor(name="Synthetic Delta")
+        db.add_all([quote, never]); db.flush()
+        waiting = User(username="synthetic-delta", email="synthetic-delta@example.invalid", role="investor",
+                       investor_id=never.id, password_hash=hash_password("Synthetic-Pass-000"), is_active=True,
+                       access_password="Synthetic-Pass-000")
+        rejected = Quote(prospect_name="Synthetic Epsilon", access_password="Synthetic-Pass-111", principal=1,
+                         manager_fee_percent=0, duration_months=12, status="rejected")
+        db.add_all([waiting, rejected]); db.commit()
+        user_id, quote_id, waiting_id, rejected_id = user.id, quote.id, waiting.id, rejected.id
+    finally:
+        db.close()
+
+    signed_in = client.post("/api/v1/auth/login", json={"username": "synthetic-gamma", "password": "Synthetic-Pass-789"})
+    assert signed_in.status_code == 200, signed_in.text
+    db = InvestmentSessionLocal()
+    try:
+        assert db.get(User, user_id).access_password is None          # erased on first sign-in
+        assert db.get(Quote, quote_id).access_password is None        # and on the quote it came from
+        # Serialising the investor never restores it from anywhere.
+        svc.serialize_investor(db.get(Investor, db.get(User, user_id).investor_id), db=db)
+        db.commit()
+        assert db.get(User, user_id).access_password is None
+        # Cleanup: an account that never signed in keeps it (the admin may still send it);
+        # a rejected quote loses it.
+        auth_service.purge_used_plaintext_passwords(db)
+        assert db.get(User, waiting_id).access_password == "Synthetic-Pass-000"
+        assert db.get(Quote, rejected_id).access_password is None
+    finally:
+        db.close()
+
+
+def test_cleanup_keeps_passwords_that_were_not_used_yet(world):
+    """The startup cleanup clears only passwords that were already used to sign in."""
+    from datetime import datetime
+
+    from app.services import auth_service
+
+    signed_in_at = datetime(2026, 11, 1, 9, 0)
+    db = InvestmentSessionLocal()
+    created = []
+    try:
+        zeta, eta = Investor(name="Synthetic Zeta"), Investor(name="Synthetic Eta")
+        db.add_all([zeta, eta]); db.flush()
+        # Signed in long ago, then the admin issued a new temporary password: keep it until used.
+        reset = User(username="synthetic-zeta", email="synthetic-zeta@example.invalid", role="investor",
+                     investor_id=zeta.id, is_active=True, access_password="Synthetic-Pass-222",
+                     last_login_at=signed_in_at, password_set_at=signed_in_at + timedelta(days=3))
+        # Signed in after the password was set: the copy is no longer needed.
+        used = User(username="synthetic-eta", email="synthetic-eta@example.invalid", role="investor",
+                    investor_id=eta.id, is_active=True, access_password="Synthetic-Pass-333",
+                    last_login_at=signed_in_at + timedelta(days=3), password_set_at=signed_in_at)
+        # An open quote keeps its login until it is converted and used.
+        open_quote = Quote(prospect_name="Synthetic Theta", access_username="synthetic-theta",
+                           access_password="Synthetic-Pass-444", principal=1, manager_fee_percent=0,
+                           duration_months=12, status="pending")
+        db.add_all([reset, used, open_quote]); db.commit()
+        created = [reset, used, open_quote, zeta, eta]
+
+        auth_service.purge_used_plaintext_passwords(db)
+        db.expire_all()
+        assert db.get(User, reset.id).access_password == "Synthetic-Pass-222"
+        assert db.get(User, used.id).access_password is None
+        assert db.get(Quote, open_quote.id).access_password == "Synthetic-Pass-444"
+    finally:
+        for row in created:
+            db.delete(row)
+        db.commit()
+        db.close()

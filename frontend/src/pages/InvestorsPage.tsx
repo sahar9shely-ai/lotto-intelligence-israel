@@ -27,6 +27,7 @@ import { parseTopupFocusId } from "../utils/topupFocus";
 import {
   copyAccessWhatsAppMessage,
   formatPhoneDisplay,
+  RESEND_LOGIN_HINT,
   whatsAppAccessUrl,
 } from "../utils/whatsapp";
 
@@ -119,13 +120,17 @@ export function InvestorsPage() {
 
   const publicUrl = siteStatus?.public_url || window.location.origin;
 
-  function accessMissing(inv: Investor): boolean {
-    return !inv.phone || !inv.access_username || !inv.access_password;
+  function accessProblem(inv: Investor): string | null {
+    if (!inv.phone) return "חסר מספר טלפון למשקיע";
+    if (!inv.access_username) return "למשקיע אין עדיין שם משתמש";
+    if (!inv.access_password) return RESEND_LOGIN_HINT;
+    return null;
   }
 
   async function copyInvestorAccess(inv: Investor) {
-    if (accessMissing(inv)) {
-      setMessage("חסר טלפון, שם משתמש או סיסמה כדי לשלוח פרטי התחברות");
+    const problem = accessProblem(inv);
+    if (problem) {
+      setMessage(problem);
       return;
     }
     try {
@@ -137,8 +142,9 @@ export function InvestorsPage() {
   }
 
   function openInvestorWhatsApp(inv: Investor) {
-    if (accessMissing(inv)) {
-      setMessage("חסר טלפון, שם משתמש או סיסמה כדי לפתוח הודעת התחברות");
+    const problem = accessProblem(inv);
+    if (problem) {
+      setMessage(problem);
       return;
     }
     const url = whatsAppAccessUrl(inv, publicUrl);
@@ -598,7 +604,7 @@ export function InvestorsPage() {
               {isManager || (selected.available_balance ?? 0) > 0 ? <div className="investor-overview__item"><span>יתרה זמינה</span><strong>{formatMoney(selected.available_balance ?? 0)}</strong><small>למשיכה או למסלול הבא</small></div> : null}
               <div className="investor-overview__item"><span>{isManager ? "החזר מזומן חודשי" : "מקבלים כל חודש"}</span><strong>{formatMoney(cashOf(selected))}</strong><small>{isManager ? "משולם בנפרד מהחיסכון" : "במזומן, לחשבון שלך"}</small></div>
             </div>
-            {isManager && selected.has_login ? <details className="workspace-contact"><summary>פרטי קשר וכניסה למשקיע</summary><div className="workspace-contact__body"><span>שם משתמש: <strong dir="ltr">{selected.access_username || "—"}</strong></span><RevealSecret value={selected.access_password}/><span>{selected.phone ? `וואטסאפ: ${formatPhoneDisplay(selected.phone)}` : "חסר מספר טלפון"}</span><button className="btn btn--ghost btn--small" onClick={() => void copyInvestorAccess(selected)}>העתקת פרטי כניסה</button><button className="btn btn--ghost btn--small" onClick={() => openInvestorWhatsApp(selected)}>הכנת הודעת כניסה בוואטסאפ</button></div></details> : null}
+            {isManager && selected.has_login ? <details className="workspace-contact"><summary>פרטי קשר וכניסה למשקיע</summary><div className="workspace-contact__body"><span>שם משתמש: <strong dir="ltr">{selected.access_username || "—"}</strong></span><RevealSecret value={selected.access_password} emptyLabel="סיסמה: לא נשמרת אחרי שהמשקיע התחבר"/><span>{selected.phone ? `וואטסאפ: ${formatPhoneDisplay(selected.phone)}` : "חסר מספר טלפון"}</span>{selected.access_password ? <><button className="btn btn--ghost btn--small" onClick={() => void copyInvestorAccess(selected)}>העתקת פרטי כניסה</button><button className="btn btn--ghost btn--small" onClick={() => openInvestorWhatsApp(selected)}>הכנת הודעת כניסה בוואטסאפ</button></> : <span className="hint">{RESEND_LOGIN_HINT}</span>}</div></details> : null}
             {agreementsError ? <p role="alert">לא ניתן לטעון את מצב החתימות. {agreementsError} <button className="btn btn--ghost btn--small" onClick={refreshAll}>נסה שוב</button></p> : null}
             {pendingAgreements.length ? <div className="workspace-pending"><span>{pendingAgreements.length} הסכמים ממתינים לחתימת המשקיע. הפעולה הכספית טרם בוצעה.</span><button className="text-link" onClick={() => goToSection("documents")}>למסמכים ולחתימה</button></div> : null}
           </Panel>

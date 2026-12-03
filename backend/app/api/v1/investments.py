@@ -118,6 +118,11 @@ def init_investment_db() -> None:
         from app.services.payment_schedule_reconciliation import run_configured_payment_timing_repairs
         run_configured_payment_timing_repairs(investment_engine, app_settings.payment_timing_repair_plan_ids)
         svc.repair_reporting_year_plans(db)
+        try:
+            auth_svc.purge_used_plaintext_passwords(db)
+        except Exception:
+            db.rollback()
+            logging.getLogger(__name__).exception("plaintext password cleanup failed on startup")
         svc.sync_track_continuity(db)
         try:
             svc.record_overdue_payment_nudge_events(db)
@@ -1857,6 +1862,8 @@ def update_quote(
     quote.monthly_rate_percent = monthly_rate
     quote.savings_rate_percent = savings_rate
     status_changed = "status" in payload.model_dump(exclude_unset=True)
+    if svc.normalize_quote_status(quote.status) == "rejected":
+        quote.access_password = None  # a rejected prospect never needs a login
     db.commit()
     db.refresh(quote)
     if status_changed:
