@@ -305,6 +305,56 @@ class AdminCorrectionsTests(unittest.TestCase):
         r = self.client.patch(f"/api/v1/investments/payments/{waiting.id}", json={"status": "scheduled"})
         self.assertEqual((r.json()["status"], r.json()["confirmed_on_behalf"], r.json()["confirmation_note"]), ("scheduled", False, None))
 
+    def test_principal_correction_moves_balance_into_plan_retroactively(self):
+        # Mirrors the real case: opened at 88,600.26, 10,000 later deposited to the side,
+        # of which 4,099.88 belongs in the plan and 5,900.12 was recorded by mistake.
+        plan = InvestmentPlan(investor_id=self.alice.id, principal=88600.26, accrual_principal=88600.26, plan_type="hybrid",
+                              monthly_rate_percent=3, savings_rate_percent=2, manager_fee_percent=0.5,
+                              start_date=date(2026, 10, 10), duration_months=12)
+        self.db.add(plan); self.db.flush()
+        for month in range(1, 13):
+            due = date(2026 + (9 + month) // 12, (9 + month) % 12 + 1, 10)
+            self.db.add(Payment(plan_id=plan.id, investor_id=self.alice.id, month_number=month, due_date=due,
+                                investor_amount=2658.01, manager_amount=443.0, status="paid" if month <= 2 else "scheduled"))
+        self.db.commit()
+        deposit_id = self.deposit(self.alice, 10000, "deposit-key-0100")
+        body = {"new_principal": "92700.14", "from_balance": "4099.88", "write_off": "5900.12",
+                "write_off_entry_id": deposit_id, "catch_up": True}
+        preview = self.client.post(f"/api/v1/investments/admin/plans/{plan.id}/principal-correction-preview", json=body)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        p = preview.json()
+        self.assertEqual((p["monthly_cash_after"], p["catch_up_amount"], p["catch_up_month"], p["balance_after"]),
+                         (2781.0, 245.98, 3, 0.0))
+        self.assertEqual(self.balance(self.alice), 1000000)  # preview changes nothing
+        self.assertEqual(self.client.post(f"/api/v1/investments/admin/plans/{plan.id}/principal-correction",
+                                          json={**body, "reason": "x1"}).status_code, 409)  # needs reviewed preview
+        r = self.client.post(f"/api/v1/investments/admin/plans/{plan.id}/principal-correction",
+                             json={**body, "reason": "קרן נפתחה חסרה", "expected_fingerprint": p["fingerprint"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        fixed = self.db.get(InvestmentPlan, plan.id)
+        self.assertEqual((fixed.principal, fixed.accrual_principal, fixed.principal_corrected_from), (92700.14, 92700.14, 88600.26))
+        self.assertEqual(self.balance(self.alice), 0)
+        rows = {pay.month_number: pay for pay in self.db.query(Payment).filter_by(plan_id=plan.id)}
+        self.assertEqual((rows[1].investor_amount, rows[2].investor_amount), (2658.01, 2658.01))  # paid history kept
+        self.assertEqual((rows[3].investor_amount, rows[4].investor_amount), (3026.98, 2781.0))
+        self.assertEqual(rows[4].manager_amount, 463.5)
+        self.assertIn("plan_principal_corrected", self.kinds())
+        # Same correction cannot run twice; amount sync keeps the catch-up; integrity stays clean.
+        again = self.client.post(f"/api/v1/investments/admin/plans/{plan.id}/principal-correction",
+                                 json={**body, "reason": "שוב", "expected_fingerprint": p["fingerprint"]})
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(self.client.post("/api/v1/investments/sync-payment-amounts").status_code, 200)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(Payment).filter_by(plan_id=plan.id, month_number=3).one().investor_amount, 3026.98)
+        report = self.client.get("/api/v1/investments/admin/integrity").json()
+        self.assertEqual(report["errors"], 0, report["issues"])
+        types = [e.operation_type for e in self.db.query(WalletEntry).order_by(WalletEntry.id)]
+        self.assertEqual(types, ["deposit", "principal_correction", "deposit_correction"])
+        self.current_user = self.helper
+        self.assertEqual(self.client.post(f"/api/v1/investments/admin/plans/{plan.id}/principal-correction-preview",
+                                          json=body).status_code, 403)
+
     # integrity ----------------------------------------------------------
     def test_integrity_check_reports_without_changing_anything(self):
         self.deposit(self.alice, 300, "deposit-key-0008")

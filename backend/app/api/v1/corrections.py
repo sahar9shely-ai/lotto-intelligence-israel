@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.agreements import notice_block_reason
@@ -23,7 +27,7 @@ from app.models.investments import (
     PlanNotice,
     WalletEntry,
 )
-from app.security.auth import is_system_admin, require_manager
+from app.security.auth import is_system_admin, require_manager, require_system_admin
 from app.services import investment_service as svc
 from app.services import wallet_service as wallet_svc
 
@@ -163,6 +167,48 @@ def corrections(user: User = Depends(require_manager), db: Session = Depends(get
     }
 
 
+class PrincipalCorrectionInput(BaseModel):
+    new_principal: Decimal = Field(gt=0, decimal_places=2)
+    from_balance: Decimal = Field(gt=0, decimal_places=2)
+    write_off: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=2)
+    write_off_entry_id: int | None = None
+    catch_up: bool = True
+    reason: str | None = Field(default=None, max_length=1000)
+    expected_fingerprint: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/plans/{plan_id}/principal-correction-preview")
+def principal_correction_preview(plan_id: int, payload: PrincipalCorrectionInput,
+                                 user: User = Depends(require_system_admin), db: Session = Depends(get_investment_db)):
+    """Read-only: what a principal correction would change."""
+    from app.services import plan_correction_service as corrections_svc
+    try:
+        return corrections_svc.build(db, plan_id=plan_id, new_principal=payload.new_principal,
+                                     from_balance=payload.from_balance, write_off=payload.write_off,
+                                     write_off_entry_id=payload.write_off_entry_id, catch_up=payload.catch_up)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/plans/{plan_id}/principal-correction")
+def principal_correction(plan_id: int, payload: PrincipalCorrectionInput,
+                         user: User = Depends(require_system_admin), db: Session = Depends(get_investment_db)):
+    from app.services import plan_correction_service as corrections_svc
+    if not payload.expected_fingerprint:
+        raise HTTPException(status_code=409, detail="יש להציג תצוגה מקדימה ולאשר אותה לפני התיקון")
+    try:
+        result = corrections_svc.apply(db, plan_id=plan_id, new_principal=payload.new_principal,
+                                       from_balance=payload.from_balance, write_off=payload.write_off,
+                                       write_off_entry_id=payload.write_off_entry_id, catch_up=payload.catch_up,
+                                       reason=payload.reason or "", expected_fingerprint=payload.expected_fingerprint,
+                                       actor_id=user.id)
+        db.commit()
+        return result
+    except (ValueError, IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc) if isinstance(exc, ValueError) else "התיקון כבר בוצע") from exc
+
+
 def _money(value: float) -> str:
     return f"{value:,.2f} ₪"
 
@@ -214,7 +260,8 @@ def integrity(user: User = Depends(require_manager), db: Session = Depends(get_i
             expected_cash = svc.calc_monthly(plan.principal, cash_rate)
             expected_fee = svc.calc_monthly(plan.principal, plan.manager_fee_percent)
             off = [p for p in payments if p.status in {"scheduled", "awaiting_confirmation"}
-                   and (abs(p.investor_amount - expected_cash) > 0.005 or abs(p.manager_amount - expected_fee) > 0.005)]
+                   and (abs(p.investor_amount - svc.planned_cash_for_month(plan, p.month_number, expected_cash)) > 0.005
+                        or abs(p.manager_amount - expected_fee) > 0.005)]
             checked_payments += len(payments)
             if off:
                 sample = off[0]
@@ -239,7 +286,10 @@ def integrity(user: User = Depends(require_manager), db: Session = Depends(get_i
             diffs = []
             for key, label in (("principal", "קרן"), ("monthly_rate_percent", "אחוז מזומן"),
                                ("savings_rate_percent", "אחוז חיסכון"), ("duration_months", "משך")):
-                if key in terms and terms[key] is not None and abs(float(terms[key]) - float(getattr(plan, key) or 0)) > 0.005:
+                actual = float(getattr(plan, key) or 0)
+                if key == "principal" and plan.principal_corrected_from is not None:
+                    actual = float(plan.principal_corrected_from)  # documented admin correction
+                if key in terms and terms[key] is not None and abs(float(terms[key]) - actual) > 0.005:
                     diffs.append(f"{label}: בהסכם {terms[key]} · במסלול {getattr(plan, key)}")
             if diffs:
                 add("error", "הסכמים", inv_name, f"מסלול #{plan.id} שונה מההסכם החתום #{agreement.id}", " · ".join(diffs), href)

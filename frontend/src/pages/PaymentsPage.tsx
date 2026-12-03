@@ -1293,6 +1293,7 @@ export function PaymentsPage() {
                       <span className={`badge badge--${p.status}`}>{paymentDisplayStatus(p)}</span>
                       {paymentFlag(p)}
                       {p.status === "paid" && p.confirmed_on_behalf && p.confirmation_note ? <p className="hint">{p.confirmation_note}</p> : null}
+                      {p.catch_up_amount ? <p className="hint">כולל השלמה חד־פעמית של {formatMoney(p.catch_up_amount, true)} על חודשים קודמים</p> : null}
                       {p.date_amendment_pending ? <p className="hint">ממתין לחתימת הסכם עדכון מועדים</p> : null}
                     </td>
                     <td className="table__actions">{paymentRowActions(p)}</td>

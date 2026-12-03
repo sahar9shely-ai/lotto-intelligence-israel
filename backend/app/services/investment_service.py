@@ -1117,6 +1117,9 @@ def serialize_payment(payment: Payment) -> dict:
         "date_amendment_pending": pending_date_amendment(object_session(payment), payment.plan_id),
         "notes": payment.notes,
         "confirmed_on_behalf": bool(getattr(payment, "confirmed_on_behalf", False)),
+        "catch_up_amount": (payment.plan.cash_catch_up_amount
+                            if payment.plan is not None and payment.plan.cash_catch_up_month == payment.month_number
+                            and payment.plan.cash_catch_up_amount else None),
         "confirmation_note": getattr(payment, "confirmation_note", None),
     }
 
@@ -1499,6 +1502,14 @@ def build_plan_status_report(
     }
 
 
+def planned_cash_for_month(plan: InvestmentPlan, month_number: int, monthly_investor: float) -> float:
+    """Monthly cash, plus a one-time catch-up on the month it was assigned to."""
+    catch_up = getattr(plan, "cash_catch_up_amount", None) or 0.0
+    if catch_up and getattr(plan, "cash_catch_up_month", None) == month_number:
+        return round(monthly_investor + catch_up, 2)
+    return monthly_investor
+
+
 def sync_payment_amounts(db: Session, plan: InvestmentPlan, *, commit: bool = True) -> dict:
     """Update cash amounts on existing payments without touching dates or start_date."""
     require_plan_dates_settled(db, plan)
@@ -1519,11 +1530,12 @@ def sync_payment_amounts(db: Session, plan: InvestmentPlan, *, commit: bool = Tr
         if payment.status in {"skipped", "paid"}:
             continue
         # Preserve paid history; only unpaid cash amounts follow current terms.
+        expected = planned_cash_for_month(plan, payment.month_number, monthly_investor)
         if (
-            payment.investor_amount != monthly_investor
+            payment.investor_amount != expected
             or payment.manager_amount != monthly_manager
         ):
-            payment.investor_amount = monthly_investor
+            payment.investor_amount = expected
             payment.manager_amount = monthly_manager
             updated += 1
     if commit:
@@ -1589,7 +1601,7 @@ def generate_payment_schedule(
                 continue
             payment.investor_id = plan.investor_id
             if payment.status not in {"skipped", "paid"}:
-                payment.investor_amount = monthly_investor
+                payment.investor_amount = planned_cash_for_month(plan, month, monthly_investor)
                 payment.manager_amount = monthly_manager
 
         # Drop out-of-range unpaid after loop cleanup
@@ -1623,7 +1635,7 @@ def generate_payment_schedule(
                 investor_id=plan.investor_id,
                 month_number=month,
                 due_date=due,
-                investor_amount=monthly_investor,
+                investor_amount=planned_cash_for_month(plan, month, monthly_investor),
                 manager_amount=monthly_manager,
                 status="scheduled",
             )
@@ -1719,7 +1731,7 @@ def generate_payment_schedule(
             investor_id=plan.investor_id,
             month_number=month,
             due_date=due,
-            investor_amount=monthly_investor,
+            investor_amount=planned_cash_for_month(plan, month, monthly_investor),
             manager_amount=monthly_manager,
             status="scheduled",
         )

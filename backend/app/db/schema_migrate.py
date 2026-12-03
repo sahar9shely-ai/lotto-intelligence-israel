@@ -83,6 +83,12 @@ def ensure_schema(engine: Engine) -> None:
             "closing_principal_cents": "INTEGER",
             "closing_savings_cents": "INTEGER",
             "closing_accrued_savings": "FLOAT",
+            # Nullable: existing plans are unchanged.
+            "principal_corrected_from": "FLOAT",
+            "principal_corrected_at": "TIMESTAMP",
+            "principal_correction_note": "TEXT",
+            "cash_catch_up_amount": "FLOAT",
+            "cash_catch_up_month": "INTEGER",
         },
         "payments": {
             # Nullable: every existing payment keeps exactly its current values.

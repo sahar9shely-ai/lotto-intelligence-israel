@@ -74,6 +74,15 @@ class InvestmentPlan(Base):
     successor_plan_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("investment_plans.id"), nullable=True
     )
+    # Admin principal correction (e.g. opening amount recorded wrong). The original
+    # principal from the signed opening agreement is kept here for the record.
+    principal_corrected_from: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    principal_corrected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    principal_correction_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # One-time cash catch-up for months already paid at the old amount, added to
+    # the payment of cash_catch_up_month (survives schedule rebuilds and syncs).
+    cash_catch_up_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    cash_catch_up_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     source_request: Mapped[Optional["InvestmentTopupRequest"]] = relationship(
         back_populates="created_plan",
         uselist=False,

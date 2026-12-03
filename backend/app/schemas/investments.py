@@ -241,6 +241,7 @@ class PaymentOut(PrivateFinancialOut):
     notes: Optional[str] = None
     confirmed_on_behalf: bool = False
     confirmation_note: Optional[str] = None
+    catch_up_amount: Optional[float] = None
 
     model_config = {"from_attributes": True}
 

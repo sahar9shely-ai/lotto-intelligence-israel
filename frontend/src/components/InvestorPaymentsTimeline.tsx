@@ -22,6 +22,7 @@ export function InvestorPaymentsTimeline({ payments }: { payments: Payment[] }) 
           <strong>{formatMoney(next.investor_amount, true)}</strong>
           <em>
             {formatCalendarMonth(next.due_date)} · {formatDate(next.due_date)}
+            {next.catch_up_amount ? ` · כולל השלמה של ${formatMoney(next.catch_up_amount, true)} על חודשים קודמים` : ""}
           </em>
         </div>
       ) : (

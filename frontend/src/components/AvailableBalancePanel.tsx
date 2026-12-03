@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   transfer_in: "העברה נכנסת", transfer_out: "העברה יוצאת",
   deposit_reversal: "ביטול תוספת כסף", withdraw_reversal: "ביטול משיכה",
   transfer_reversal_out: "ביטול העברה (הוחזר)", transfer_reversal_in: "ביטול העברה (התקבל בחזרה)",
+  principal_correction: "הועבר לקרן המסלול (תיקון קרן)", deposit_correction: "תיקון רישום תוספת שגוי",
 };
 const REVERSAL_TYPES = new Set(["deposit_reversal", "withdraw_reversal", "transfer_reversal_out", "transfer_reversal_in"]);
 

@@ -263,6 +263,8 @@ export type Payment = {
   /** The admin confirmed receipt for the investor (e.g. by phone). */
   confirmed_on_behalf?: boolean;
   confirmation_note?: string | null;
+  /** One-time catch-up included in this payment (principal correction). */
+  catch_up_amount?: number | null;
 };
 
 export type PaymentNudge = {
