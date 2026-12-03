@@ -1,0 +1,196 @@
+/* Manager profit board — four income streams.
+   Palette validated with the dataviz six-checks script (light surface #fff):
+   lightness band PASS, chroma PASS, worst adjacent CVD ΔE 17.7, normal-vision ΔE 17.8.
+   The two light steps sit below 3:1 on white → relief: every value is also printed
+   in the tables (the table is this chart's text twin). Order is fixed. */
+.mpb {
+  --s-investor_cash: #0b7d62;
+  --s-investor_savings: #4cbb9c;
+  --s-manager_cash: #9f6200;
+  --s-manager_savings: #d49b2e;
+  --mpb-surface: #ffffff;
+  --mpb-ink: #0b1d18;
+  --mpb-ink-2: #52665f;
+  --mpb-hair: #e3e8e3;
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+
+/* Colour roles: fills only. Text never wears a series colour. */
+.mpb-seg--investor_cash, .mpb-swatch--investor_cash { background: var(--s-investor_cash); }
+.mpb-seg--investor_savings, .mpb-swatch--investor_savings { background: var(--s-investor_savings); }
+.mpb-seg--manager_cash, .mpb-swatch--manager_cash { background: var(--s-manager_cash); }
+.mpb-seg--manager_savings, .mpb-swatch--manager_savings { background: var(--s-manager_savings); }
+
+.mpb-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: middle;
+  flex: none;
+}
+
+/* Hero figure — one per view, same sans, proportional figures. */
+.mpb-hero {
+  display: grid;
+  gap: 6px;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: linear-gradient(150deg, #fffaf0 0%, #ffffff 65%);
+  border: 1px solid rgba(159, 98, 0, 0.18);
+}
+.mpb-hero__label { color: var(--mpb-ink-2); font-weight: 600; }
+.mpb-hero__value {
+  font-size: clamp(40px, 7vw, 52px);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--mpb-ink);
+}
+.mpb-hero__split { color: var(--mpb-ink-2); font-size: 0.95rem; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.mpb-section { display: grid; gap: 10px; min-width: 0; }
+.mpb-section__title { margin: 0; font-size: 1.02rem; }
+
+/* Tables: tabular figures only where numbers align in columns. */
+.mpb-matrix, .mpb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+}
+.mpb-matrix th, .mpb-matrix td, .mpb-table th, .mpb-table td {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--mpb-hair);
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.mpb-matrix thead th, .mpb-table thead th {
+  color: var(--mpb-ink-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.mpb-matrix tbody th, .mpb-matrix tfoot th { font-weight: 600; }
+.mpb-matrix tfoot th, .mpb-matrix tfoot td, .mpb-table tfoot th, .mpb-table tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+  border-top: 2px solid var(--mpb-hair);
+}
+.mpb-matrix--summary td:last-child, .mpb-matrix--summary th:last-child { background: #fbf6ea; }
+.mpb-matrix .is-manager th, .mpb-table .is-manager { background: rgba(212, 155, 46, 0.06); }
+
+.mpb-personal {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f2faf6;
+  border: 1px solid rgba(11, 125, 98, 0.16);
+  font-size: 0.92rem;
+}
+
+/* Tall segmented bar: 28px, 4px corners, 2px surface gap, share printed inside. */
+.mpb-yield { margin: 0; display: grid; gap: 10px; }
+.mpb-yield__caption { color: var(--mpb-ink-2); }
+.mpb-yield__caption strong { color: var(--mpb-ink); font-size: 1.1rem; }
+.mpb-tall { display: flex; gap: 2px; height: 28px; background: var(--mpb-surface); }
+.mpb-tall__block {
+  position: relative;
+  min-width: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 8px;
+  outline: none;
+  transition: filter 0.15s ease;
+}
+.mpb-tall__block:hover, .mpb-tall__block.is-focus { filter: brightness(1.08); }
+.mpb-tall__block:focus-visible { box-shadow: 0 0 0 2px var(--mpb-surface), 0 0 0 4px var(--mpb-ink); }
+.mpb-tall__label { font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+/* Inside-fill labels: white on the dark steps, ink on the light steps (APCA). */
+.mpb-seg--investor_cash .mpb-tall__label, .mpb-seg--manager_cash .mpb-tall__label { color: #ffffff; }
+.mpb-seg--investor_savings .mpb-tall__label, .mpb-seg--manager_savings .mpb-tall__label { color: var(--mpb-ink); }
+.mpb-yield__readout { margin: 0; min-height: 1.6em; color: var(--mpb-ink-2); font-size: 0.9rem; }
+.mpb-yield__readout strong { color: var(--mpb-ink); }
+.mpb-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.mpb-legend li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--mpb-hair);
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+.mpb-legend__name { color: var(--mpb-ink-2); }
+.mpb-legend__value { grid-column: 2; font-weight: 700; font-size: 1.02rem; color: var(--mpb-ink); }
+
+/* Thin segmented bar: 8px, fully rounded ends, 2px gaps, no text. */
+.mpb-thin {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--mpb-surface);
+  max-width: 220px;
+}
+.mpb-thin > span { min-width: 2px; }
+
+/* Per-investor table */
+.mpb-table__groups th { text-align: center; border-bottom: 0; padding-bottom: 0; }
+.mpb-table__who { white-space: normal; min-width: 170px; }
+.mpb-table__name { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.mpb-table__meta { display: block; color: var(--mpb-ink-2); font-size: 0.8rem; font-weight: 400; margin-top: 2px; }
+.mpb-table__total { font-weight: 700; }
+.mpb-table tr.is-open > * { border-bottom-color: transparent; }
+.mpb-table__details > td { white-space: normal; background: #fafbf9; padding: 14px; }
+.mpb-table__toggle { text-align: end; }
+
+.mpb-plan { display: grid; gap: 8px; margin-bottom: 12px; }
+.mpb-plan__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.mpb-plan__rates { margin: 0; font-size: 0.9rem; color: var(--mpb-ink-2); line-height: 1.9; white-space: normal; }
+.mpb-closed { margin: 0 0 10px; font-size: 0.9rem; }
+
+.mpb-explain { border: 1px solid var(--mpb-hair); border-radius: 14px; background: #fff; }
+.mpb-explain summary { cursor: pointer; padding: 12px 14px; font-weight: 700; min-height: 44px; }
+.mpb-explain ul { margin: 0; padding: 0 30px 12px 14px; padding-inline-start: 30px; line-height: 1.8; color: var(--mpb-ink-2); }
+
+/* Phones: rows become cards; every value keeps its label. */
+@media (max-width: 760px) {
+  .mpb-table thead { display: none; }
+  .mpb-table, .mpb-table tbody, .mpb-table tfoot, .mpb-table tr, .mpb-table th, .mpb-table td { display: block; width: 100%; }
+  .mpb-table tr {
+    border: 1px solid var(--mpb-hair);
+    border-radius: 16px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    background: #fff;
+  }
+  .mpb-table th, .mpb-table td { border: 0; padding: 4px 0; white-space: normal; }
+  .mpb-table td[data-label] { display: flex; justify-content: space-between; gap: 12px; }
+  .mpb-table td[data-label]::before { content: attr(data-label); color: var(--mpb-ink-2); font-weight: 400; }
+  .mpb-table .is-manager { background: transparent; }
+  .mpb-table__toggle { text-align: start; padding-top: 8px !important; }
+  .mpb-table__details { border-style: dashed !important; }
+  .mpb-table tfoot tr { background: #fbf6ea; }
+  .mpb-thin { max-width: none; }
+  .mpb-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mpb-matrix th, .mpb-matrix td { padding: 8px 6px; font-size: 0.85rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mpb-tall__block { transition: none; }
+}

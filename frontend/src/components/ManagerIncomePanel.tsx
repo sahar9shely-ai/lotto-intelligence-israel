@@ -4,6 +4,7 @@ import type { ManagerIncomeBoard } from "../types/investments";
 import { formatMoney, formatPercent, formatCalendarMonth } from "../utils/format";
 import { planTypeLabel } from "../utils/planTypes";
 import { Panel } from "./Panel";
+import { ManagerProfitBoard } from "./ManagerProfitBoard";
 
 type ManagerIncomePanelProps = {
   /** ADMIN: רק עמלות ממשקיעים · מלא: עמלות + החזר אישי */
@@ -39,6 +40,18 @@ export function ManagerIncomePanel({
         <button type="button" className="btn btn--small" onClick={reload}>
           נסה שוב
         </button>
+      </Panel>
+    );
+  }
+
+  if (data.breakdown) {
+    return (
+      <Panel
+        title="תיק רווחי מנהל"
+        subtitle="כמה מגיע לך מכל משקיע — במזומן ולקרן שלך — ולאן הולך כל שקל"
+        className="panel--admin-profit"
+      >
+        <ManagerProfitBoard breakdown={data.breakdown} investorId={investorId} />
       </Panel>
     );
   }

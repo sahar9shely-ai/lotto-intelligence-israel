@@ -419,7 +419,55 @@ export type ManagerOwnPlan = {
   months_elapsed: number;
 };
 
+export type IncomeStream = "investor_cash" | "investor_savings" | "manager_cash" | "manager_savings";
+export type StreamAmounts = Record<IncomeStream, number>;
+export type CashSavingsTotal = { cash: number; savings: number; total: number };
+
+export type IncomePlanBreakdown = {
+  plan_id: number;
+  plan_type: string;
+  principal: number;
+  start_date: string;
+  end_date: string;
+  duration_months: number;
+  months_elapsed: number;
+  rates: StreamAmounts;
+  monthly: StreamAmounts;
+  monthly_total: number;
+  to_date: StreamAmounts;
+  remaining: StreamAmounts;
+  at_end: StreamAmounts;
+  open_payments: number;
+  overdue_payments: number;
+};
+
+export type IncomeInvestorBreakdown = {
+  investor_id: number;
+  investor_name: string;
+  is_personal: boolean;
+  principal: number;
+  plans: IncomePlanBreakdown[];
+  monthly: StreamAmounts;
+  monthly_total: number;
+  to_date: StreamAmounts;
+  remaining: StreamAmounts;
+  at_end: StreamAmounts;
+  closed_plans: { count: number; manager_cash: number; manager_savings: number };
+};
+
+export type ManagerIncomeBreakdown = {
+  as_of: string;
+  streams: IncomeStream[];
+  investors: IncomeInvestorBreakdown[];
+  totals: { monthly: StreamAmounts; to_date: StreamAmounts; remaining: StreamAmounts; at_end: StreamAmounts; monthly_total: number };
+  closed_plans: { manager_cash: number; manager_savings: number };
+  manager: { monthly: CashSavingsTotal; to_date: CashSavingsTotal; remaining: CashSavingsTotal; at_end: CashSavingsTotal };
+  personal: { investor_id: number | null; monthly: CashSavingsTotal; to_date: CashSavingsTotal; remaining: CashSavingsTotal; at_end: CashSavingsTotal };
+};
+
 export type ManagerIncomeBoard = {
+  /** Four-stream breakdown (investor cash/savings, manager cash/savings). */
+  breakdown?: ManagerIncomeBreakdown;
   manager_name: string;
   manager_investor_id?: number | null;
   investors: ManagerIncomeInvestor[];

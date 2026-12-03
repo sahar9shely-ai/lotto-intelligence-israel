@@ -2945,7 +2945,16 @@ def get_manager_income_board(db: Session) -> dict:
             "plans": own_plans_out,
         },
         "monthly_grand_total": monthly_grand_total,
+        # Full four-stream picture (investor cash/savings, manager cash/savings):
+        # per month, to date, remaining and at the end of each active plan.
+        "breakdown": _manager_income_breakdown(investors),
     }
+
+
+def _manager_income_breakdown(investors) -> dict:
+    from app.services.manager_income_service import build_breakdown
+
+    return build_breakdown(investors)
 
 
 def _contract_number_for(request: InvestmentTopupRequest) -> str:
