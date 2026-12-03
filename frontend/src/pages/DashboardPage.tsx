@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { DashboardUrgentOps } from "../components/DashboardUrgentOps";
-import { InvestorHeroCard } from "../components/InvestorHeroCard";
+import { InvestorBoard } from "../components/InvestorBoard";
 import { ManagerIncomePanel } from "../components/ManagerIncomePanel";
+import "../components/dashboardClarity.css";
 import { Panel } from "../components/Panel";
 import { PaymentCeremonyCard } from "../components/PaymentCeremonyCard";
 import { PendingAgreementsPanel } from "../components/PendingAgreementsPanel";
@@ -12,7 +13,7 @@ import { Toast } from "../components/Toast";
 import { useAuth } from "../context/AuthContext";
 import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
-import { formatCalendarMonth, formatDate, formatMoney, formatPercent, statusLabel, todayISO } from "../utils/format";
+import { formatDate, formatMoney, formatPercent, statusLabel } from "../utils/format";
 import { downloadMonthlyReportPdf } from "../utils/monthlyReportPdf";
 import { isAdminAccount, isAdminShellInvestor } from "../utils/roles";
 import { isActionQueueAdmin } from "../utils/adminActionQueue";
@@ -54,8 +55,9 @@ export function DashboardPage() {
     () => (isManager ? Promise.resolve([]) : api.payments()),
     [isManager],
   );
-  const { data: investorPlans } = useAsync(
-    () => (isManager ? Promise.resolve([]) : api.plans()),
+  // Investors: their own board (the server only ever returns the signed-in investor's).
+  const { data: board, error: boardError, reload: reloadBoard } = useAsync(
+    () => (isManager ? Promise.resolve(null) : api.investorBoard()),
     [isManager],
   );
   const thisYear = String(new Date().getFullYear());
@@ -92,11 +94,6 @@ export function DashboardPage() {
   const awaitingPayments = (investorPaymentsAll ?? []).filter(
     (p) => p.status === "awaiting_confirmation",
   );
-  const nextPayment =
-    awaitingPayments[0] ??
-    dashboard.upcoming_payments.find((p) => p.status === "awaiting_confirmation") ??
-    dashboard.upcoming_payments[0] ??
-    null;
 
   async function downloadMonthly() {
     setMonthlyBusy(true);
@@ -125,6 +122,7 @@ export function DashboardPage() {
       setDashMessage("רשמנו שקיבלת את ההעברה");
       reload();
       reloadInvestorPayments();
+      reloadBoard();
     } catch (err) {
       setDashMessage(err instanceof Error ? err.message : "אישור ההעברה נכשל");
     } finally {
@@ -140,6 +138,7 @@ export function DashboardPage() {
       setDashMessage("ציינו שעדיין לא הגיע — נבדוק ונחזור אליך");
       reload();
       reloadInvestorPayments();
+      reloadBoard();
     } catch (err) {
       setDashMessage(err instanceof Error ? err.message : "עדכון הסטטוס נכשל");
     } finally {
@@ -182,18 +181,18 @@ export function DashboardPage() {
             onReceived={(id) => void confirmReceived(id)}
             onNotYet={(id) => void markNotYet(id)}
           />
-          <InvestorHeroCard
-            greeting={user?.investor_name || user?.username || ""}
-            principal={data.total_principal}
-            nextPayment={nextPayment}
-            paidThisYear={data.ytd_investor_paid}
-            paidLifetime={investorPaymentsAll ? investorPaymentsAll.filter((p) => p.status === "paid").reduce((sum, p) => sum + (p.investor_amount || 0), 0) : undefined}
-            savingsBalance={savingsBalance}
-            availableBalance={data.available_balance ?? 0}
-            activePlans={(investorPlans ?? []).filter((p) => p.status === "active" && !p.closed_on)}
-            onDownloadMonthly={() => void downloadMonthly()}
-            monthlyBusy={monthlyBusy}
-          />
+          {board ? (
+            <InvestorBoard board={board} onDownloadMonthly={() => void downloadMonthly()} monthlyBusy={monthlyBusy} />
+          ) : boardError ? (
+            <div className="state state--error">
+              <p>{boardError}</p>
+              <button type="button" className="btn" onClick={reloadBoard}>
+                נסה שוב
+              </button>
+            </div>
+          ) : (
+            <div className="state state--loading">טוען את הלוח שלך...</div>
+          )}
         </div>
       )}
 
@@ -447,9 +446,8 @@ export function DashboardPage() {
         </ScrollReveal>
       ) : null}
 
-      {!isAdmin ? (
-      <ScrollReveal className={isManager ? "grid-2" : "investor-home-upcoming"} delay={80}>
-        {isManager ? (
+      {isManager && !isAdmin ? (
+      <ScrollReveal className="grid-2" delay={80}>
           <Panel
             title={scopeName ? `פירוט · ${scopeName}` : "משקיעים"}
             action={
@@ -499,14 +497,13 @@ export function DashboardPage() {
               </ul>
             )}
           </Panel>
-        ) : null}
 
         <Panel
           className="home-card home-card--upcoming"
-          title={isManager ? "תשלומים קרובים" : "התשלומים שלך"}
+          title="תשלומים קרובים"
           action={
             <Link className="text-link" to="/payments">
-              {isManager ? "היסטוריה" : "כל התשלומים"}
+              היסטוריה
             </Link>
           }
           delay={140}
@@ -515,20 +512,15 @@ export function DashboardPage() {
             <p className="empty">אין תשלומים מתוכננים כרגע.</p>
           ) : (
             <ul className="list">
-              {(isManager ? data.upcoming_payments : data.upcoming_payments.slice(0, 3)).map((p) => (
+              {data.upcoming_payments.map((p) => (
                 <li key={p.id} className="list__row">
                   <div>
-                    <strong>
-                      {isManager ? `${p.investor_name} · חודש ${p.month_number}` : formatCalendarMonth(p.due_date)}
-                    </strong>
+                    <strong>{`${p.investor_name} · חודש ${p.month_number}`}</strong>
                     <span className="muted">{formatDate(p.due_date)}</span>
-                    {!isManager && (p.date_amendment_pending || p.status === "awaiting_confirmation" || p.due_date < todayISO()) ? <span className="dashboard-payment-note">{p.date_amendment_pending ? "ממתין לחתימת הסכם" : p.status === "awaiting_confirmation" ? "ממתין לאישור קבלת הכסף" : "מועד התשלום עבר · טרם הושלם"}</span> : null}
                   </div>
                   <div className="list__meta">
-                    <span>{formatMoney(p.investor_amount, !isManager)}</span>
-                    {isManager ? (
-                      <span className="muted">עמלה {formatMoney(p.manager_amount)}</span>
-                    ) : null}
+                    <span>{formatMoney(p.investor_amount)}</span>
+                    <span className="muted">עמלה {formatMoney(p.manager_amount)}</span>
                   </div>
                 </li>
               ))}
@@ -538,48 +530,14 @@ export function DashboardPage() {
       </ScrollReveal>
       ) : null}
 
-      {!isManager ? <DashboardDetails collapsed title="תנאי המסלול והתחזית">
-        <dl className="dashboard-terms">
-          <div><dt>החזר מזומן חודשי</dt><dd>{formatMoney(cash)}</dd></div>
-          <div><dt>צבירת חיסכון חודשית</dt><dd>{formatMoney(savings)}</dd></div>
-          <div><dt>חיסכון צפוי בסיום המסלול</dt><dd>{formatMoney(data.projected_savings_total ?? 0)}</dd></div>
-        </dl>
-        <p className="hint">התחזית מחושבת לפי תנאי המסלול. את ההסכמים והמועדים ניתן לראות בתיק ההשקעה.</p>
-      </DashboardDetails> : null}
-
-      {!isAdmin ? (
-      <DashboardDetails collapsed={!isManager} title="סיכומים והיסטוריית תשלומים">
+      {isManager && !isAdmin ? (
       <ScrollReveal delay={200}>
-      <Panel
-        className="home-card home-card--yearly"
-        title="סיכום שנתי וסה״כ"
-        delay={200}
-      >
+      <Panel className="home-card home-card--yearly" title="סיכום שנתי וסה״כ" delay={200}>
         <div className="stats-grid stats-grid--compact">
-          <Stat
-            label={isManager ? "שולם למשקיעים השנה" : "שולם לי השנה"}
-            value={formatMoney(data.ytd_investor_paid)}
-          />
-          {isManager ? (
-            <Stat
-              label="עמלות השנה"
-              value={formatMoney(data.ytd_manager_earned)}
-              tone="manager"
-            />
-          ) : null}
-          <Stat
-            label={isManager ? "סה״כ שולם למשקיעים" : "סה״כ שולם לי"}
-            value={formatMoney(data.lifetime_investor_paid ?? 0)}
-          />
-          {isManager ? (
-            <Stat
-              label="סה״כ עמלות"
-              value={formatMoney(data.lifetime_manager_earned ?? 0)}
-              tone="manager"
-            />
-          ) : (
-            <Stat label="מסלולים פעילים" value={String(data.active_plans)} />
-          )}
+          <Stat label="שולם למשקיעים השנה" value={formatMoney(data.ytd_investor_paid)} />
+          <Stat label="עמלות השנה" value={formatMoney(data.ytd_manager_earned)} tone="manager" />
+          <Stat label="סה״כ שולם למשקיעים" value={formatMoney(data.lifetime_investor_paid ?? 0)} />
+          <Stat label="סה״כ עמלות" value={formatMoney(data.lifetime_manager_earned ?? 0)} tone="manager" />
         </div>
         {data.recent_payments.length > 0 ? (
           <ul className="list list--tight">
@@ -587,8 +545,7 @@ export function DashboardPage() {
               <li key={p.id} className="list__row">
                 <div>
                   <strong>
-                    {isManager ? `${p.investor_name} · ` : ""}
-                    {statusLabel(p.status)}
+                    {p.investor_name} · {statusLabel(p.status)}
                   </strong>
                   <span className="muted">{formatDate(p.paid_at ?? p.due_date)}</span>
                 </div>
@@ -601,12 +558,7 @@ export function DashboardPage() {
         )}
       </Panel>
       </ScrollReveal>
-      </DashboardDetails>
       ) : null}
     </div>
   );
-}
-
-function DashboardDetails({collapsed, title, children}: {collapsed: boolean; title: string; children: ReactNode}) {
-  return collapsed ? <details className="dashboard-disclosure"><summary>{title}</summary><div className="dashboard-disclosure__body">{children}</div></details> : <>{children}</>;
 }

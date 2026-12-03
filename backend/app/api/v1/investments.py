@@ -165,6 +165,25 @@ def dashboard(
     return data if is_manager(user) else svc.redact_private_manager_data(data)
 
 
+@router.get("/investor-board")
+def investor_board(
+    investor_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_investment_db),
+):
+    """The investor's own board. An investor always gets their own (another id → 403);
+    the admin may open any investor's board to see exactly what that investor sees."""
+    from app.services import investor_board_service as board_svc
+
+    scoped = _scope_investor_id(user, investor_id)
+    if scoped is None:
+        raise HTTPException(status_code=400, detail="בחרו משקיע כדי לפתוח את הלוח שלו")
+    board = board_svc.build_investor_board(db, scoped)
+    if board is None:
+        raise HTTPException(status_code=404, detail="המשקיע לא נמצא")
+    return board if is_manager(user) else svc.redact_private_manager_data(board)
+
+
 @router.get("/documents", response_model=DocumentVaultOut)
 def list_documents(
     investor_id: int | None = None,

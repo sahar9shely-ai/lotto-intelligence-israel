@@ -9,6 +9,7 @@ import type {
 import type {
   Dashboard,
   Investor,
+  InvestorBoard,
   ManagerIncomeBoard,
   Payment,
   PaymentNudgeList,
@@ -302,6 +303,11 @@ export const api = {
   },
   managerIncome: () =>
     request<ManagerIncomeBoard>("/api/v1/investments/manager-income"),
+  /** The signed-in investor's own board; the admin may pass an investor id to preview it. */
+  investorBoard: (investorId?: number | null) =>
+    request<InvestorBoard>(
+      `/api/v1/investments/investor-board${investorId != null ? `?investor_id=${investorId}` : ""}`,
+    ),
   settings: () => request<Settings>("/api/v1/investments/settings"),
   siteStatus: () => request<SiteStatus>("/api/v1/investments/site-status"),
   announcePublicUrl: () =>

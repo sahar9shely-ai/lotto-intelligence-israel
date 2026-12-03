@@ -8,6 +8,7 @@ import { DateAmendmentAction } from "../components/DateAmendmentAction";
 import { AgreementPanel, AgreementShare, AgreementContent, NoticePanel } from "../components/AgreementPanel";
 import type { PlanAgreement } from "../types/investments";
 import { RevealSecret } from "../components/RevealSecret";
+import { InvestorBoardPreview } from "../components/InvestorBoard";
 import { disableIdentityAutofill, PasswordField } from "../components/PasswordField";
 import { PlanStatusReportPanel } from "../components/PlanStatusReportPanel";
 import { PlanTrackFields } from "../components/PlanTrackFields";
@@ -33,10 +34,13 @@ import {
 
 type Scope = "all" | number;
 type TrackView = "active" | "closed";
-type WorkspaceSection = "plans" | "balance" | "documents" | "requests";
+type WorkspaceSection = "plans" | "board" | "balance" | "documents" | "requests";
 const WORKSPACE_SECTIONS: {id: WorkspaceSection; title: string; hint: string; investorTitle: string; investorHint: string}[] = [
   {id:"plans",title:"מסלולים",hint:"ניהול מסלולים פעילים וסגורים. סיום מסלול מתחיל בכרטיס המסלול ומתבצע רק לאחר חתימה.",
     investorTitle:"ההשקעה שלי",investorHint:"כל פרטי ההשקעה שלך: כמה השקעת, כמה מקבלים כל חודש ומתי התקופה מסתיימת."},
+  // Admin only: the investor's own home board, exactly as the investor sees it.
+  {id:"board",title:"מה המשקיע רואה",hint:"לוח הבקרה שהמשקיע רואה בדף הבית שלו — רק המספרים שלו, בדיוק כפי שהם מוצגים לו.",
+    investorTitle:"",investorHint:""},
   {id:"balance",title:"יתרה זמינה",hint:"תוספות כסף, כסף שהשתחרר ממסלולים סגורים, משיכות והיסטוריית תנועות.",
     investorTitle:"יתרה זמינה",investorHint:"כסף שכבר לא נמצא בהשקעה ומחכה להחלטה שלך — משיכה או השקעה חדשה."},
   {id:"documents",title:"מסמכים וחתימות",hint:"מסמכים הממתינים לחתימה, הסכמים קודמים ודוחות המשקיע.",
@@ -82,7 +86,7 @@ export function InvestorsPage() {
   const sectionParam = searchParams.get("section");
   const focusedTopupId = !isManager ? parseTopupFocusId(searchParams.get("topup_request_id")) : null;
   const workspaceSection: WorkspaceSection = focusedTopupId != null ? "requests"
-    : WORKSPACE_SECTIONS.some(s => s.id === sectionParam) ? sectionParam as WorkspaceSection : "plans";
+    : WORKSPACE_SECTIONS.some(s => s.id === sectionParam && (isManager || s.id !== "board")) ? sectionParam as WorkspaceSection : "plans";
   const [agreementRevision, setAgreementRevision] = useState(0);
   function goToSection(section: WorkspaceSection) {
     setSearchParams(previous => {const next = new URLSearchParams(previous); next.set("section",section); next.delete("action"); next.delete("plan_id"); next.delete("topup_request_id"); return next;}, {replace:true});
@@ -609,9 +613,10 @@ export function InvestorsPage() {
             {pendingAgreements.length ? <div className="workspace-pending"><span>{pendingAgreements.length} הסכמים ממתינים לחתימת המשקיע. הפעולה הכספית טרם בוצעה.</span><button className="text-link" onClick={() => goToSection("documents")}>למסמכים ולחתימה</button></div> : null}
           </Panel>
           <nav className="investor-workspace-nav" aria-label="אזורי תיק המשקיע">
-            {WORKSPACE_SECTIONS.map(section => <button key={section.id} type="button" className={workspaceSection === section.id ? "investor-workspace-nav__item is-active" : "investor-workspace-nav__item"} aria-pressed={workspaceSection === section.id} onClick={() => goToSection(section.id)}>{isManager ? section.title : section.investorTitle}{section.id === "documents" && pendingAgreements.length ? <em>{pendingAgreements.length}</em> : section.id === "requests" && pendingRequests.length ? <em>{pendingRequests.length}</em> : null}</button>)}
+            {WORKSPACE_SECTIONS.filter(section => isManager || section.id !== "board").map(section => <button key={section.id} type="button" className={workspaceSection === section.id ? "investor-workspace-nav__item is-active" : "investor-workspace-nav__item"} aria-pressed={workspaceSection === section.id} onClick={() => goToSection(section.id)}>{isManager ? section.title : section.investorTitle}{section.id === "documents" && pendingAgreements.length ? <em>{pendingAgreements.length}</em> : section.id === "requests" && pendingRequests.length ? <em>{pendingRequests.length}</em> : null}</button>)}
           </nav>
           <p className="workspace-section-hint">{(() => { const s = WORKSPACE_SECTIONS.find(x => x.id === workspaceSection); return isManager ? s?.hint : s?.investorHint; })()}</p>
+          {workspaceSection === "board" && isManager ? <InvestorBoardPreview key={`board:${selected.id}`} investorId={selected.id}/> : null}
           {workspaceSection === "balance" ? <AvailableBalancePanel key={selected.id} investorId={selected.id} investorName={selected.name} sourceAvailableBalance={selected.available_balance} canManage={isManager} canDeposit={canClosePlans} canTransfer={canTransferBalance} recipients={canTransferBalance ? bookInvestors : []} onChanged={refreshAll}/> : null}
           {workspaceSection === "documents" ? <div className="stack" key={`documents:${selected.id}`}>
             <AgreementPanel rows={selectedAgreements} loading={agreementsLoading || agreementsRefreshing} error={agreementsError} canManage={isManager} canManageClosing={canClosePlans} phone={selected.phone} onChanged={refreshAll} onRevise={canClosePlans ? row => setRevisingAgreement(row) : undefined}/>

@@ -465,6 +465,58 @@ export type ManagerIncomeBreakdown = {
   personal: { investor_id: number | null; monthly: CashSavingsTotal; to_date: CashSavingsTotal; remaining: CashSavingsTotal; at_end: CashSavingsTotal };
 };
 
+/** Investor board: one investor's own money (never the manager's share). */
+export type BoardMoney = { cash: number; savings: number; total: number };
+
+export type InvestorBoardPlan = {
+  plan_id: number;
+  plan_type: string;
+  principal: number;
+  start_date: string;
+  end_date: string;
+  duration_months: number;
+  months_elapsed: number;
+  rates: { cash: number; savings: number };
+  monthly: BoardMoney;
+  to_date: BoardMoney;
+  remaining: BoardMoney;
+  at_end: BoardMoney;
+  savings_moved: number;
+  savings_carried_in: number;
+  open_payments: number;
+  overdue_payments: number;
+};
+
+export type InvestorBoardPayment = {
+  id: number;
+  plan_id: number;
+  month_number: number;
+  due_date: string;
+  amount: number;
+  status: string;
+  paid_at?: string | null;
+  confirmed_on_behalf: boolean;
+  date_amendment_pending: boolean;
+};
+
+export type InvestorBoard = {
+  as_of: string;
+  investor_id: number;
+  investor_name: string;
+  principal: number;
+  available_balance: number;
+  monthly: BoardMoney;
+  to_date: BoardMoney;
+  this_year: { cash: number };
+  remaining: BoardMoney;
+  at_end: BoardMoney;
+  end_date: string | null;
+  plans: InvestorBoardPlan[];
+  earlier_plans: { count: number; cash: number };
+  next_payment: InvestorBoardPayment | null;
+  schedule: InvestorBoardPayment[];
+};
+
 export type ManagerIncomeBoard = {
   /** Four-stream breakdown (investor cash/savings, manager cash/savings). */
   breakdown?: ManagerIncomeBreakdown;

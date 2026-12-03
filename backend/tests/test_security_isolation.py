@@ -229,6 +229,7 @@ def test_investor_scoping_ignores_other_investor_ids_in_queries(world):
                 f"/api/v1/investments/payments?investor_id={beta}", f"/api/v1/investments/documents?investor_id={beta}",
                 f"/api/v1/investments/payment-report?year=2026&investor_id={beta}",
                 f"/api/v1/investments/investment-requests?investor_id={beta}",
+                f"/api/v1/investments/investor-board?investor_id={beta}",
                 f"/api/v1/investments/payments?plan_id={ids['plan_id']}"):
         response = client.get(url, headers=world["alpha"])
         assert response.status_code in {200, 403}, (url, response.status_code)
